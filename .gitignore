@@ -1,0 +1,41 @@
+# Zig build artifacts
+.zig-cache/
+zig-out/
+
+# local zig cache override
+zig-cache/
+
+# macOS
+.DS_Store
+
+# Logs
+*.log
+
+# Temporary files
+*.tmp
+*.swp
+
+# Editors / IDEs
+.vscode/
+.idea/
+
+# CLion
+cmake-build-*/
+
+# Vim
+*.sw?
+
+# Emacs
+*~
+
+# Coverage / profiling
+*.prof
+*.gcda
+*.gcno
+
+# Binaries
+*.o
+*.a
+*.so
+*.dylib
+*.exe
