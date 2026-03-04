@@ -1,5 +1,6 @@
 const std = @import("std");
 const api = @import("api.zig");
+const credentials = @import("credentials.zig");
 const domain = @import("domain.zig");
 const ui = @import("ui.zig");
 
@@ -11,6 +12,9 @@ pub const RunOptions = struct {
 pub const CliAction = union(enum) {
     tui: RunOptions,
     run: RunOptions,
+    login,
+    logout,
+    status,
     help,
 };
 
@@ -59,15 +63,76 @@ pub fn runTuiWithOptions(options: RunOptions, io: ui.Io, input: *std.Io.Reader) 
     }
 }
 
+pub fn runLogin(io: ui.Io, input: *std.Io.Reader) !void {
+    if (!credentials.keychainSupported()) return error.KeychainUnsupported;
+
+    const allocator = std.heap.page_allocator;
+
+    try ui.writeCredentialPrompt(io.out, credentials.label(.api_key), credentials.envVarName(.api_key));
+    const api_key = try readSecretLine(allocator, io, input);
+    defer allocator.free(api_key);
+    if (api_key.len == 0) return error.EmptySecret;
+
+    try ui.writeCredentialPrompt(io.out, credentials.label(.user_key), credentials.envVarName(.user_key));
+    const user_key = try readSecretLine(allocator, io, input);
+    defer allocator.free(user_key);
+    if (user_key.len == 0) return error.EmptySecret;
+
+    try credentials.storeCredential(allocator, .api_key, api_key);
+    try credentials.storeCredential(allocator, .user_key, user_key);
+
+    try ui.writeCredentialSaved(io.out);
+    try io.out.flush();
+}
+
+pub fn runLogout(io: ui.Io) !void {
+    const allocator = std.heap.page_allocator;
+    if (!credentials.keychainSupported()) return error.KeychainUnsupported;
+
+    try credentials.deleteCredential(allocator, .api_key);
+    try credentials.deleteCredential(allocator, .user_key);
+
+    try ui.writeCredentialDeleted(io.out);
+    try io.out.flush();
+}
+
+pub fn runStatus(io: ui.Io) !void {
+    const allocator = std.heap.page_allocator;
+
+    const api_key_presence = try credentials.presence(allocator, .api_key);
+    const user_key_presence = try credentials.presence(allocator, .user_key);
+
+    try ui.writeCredentialStatus(io.out, api_key_presence, user_key_presence, credentials.keychainSupported());
+    try io.out.flush();
+}
+
 pub fn parseCliAction(args: []const []const u8) !CliAction {
     var options: RunOptions = .{};
+    var mode: enum { default, login, logout, status } = .default;
 
     for (args[1..]) |arg| {
+        if (std.mem.eql(u8, arg, "login")) {
+            if (mode != .default) return error.InvalidArgument;
+            mode = .login;
+            continue;
+        }
+        if (std.mem.eql(u8, arg, "logout")) {
+            if (mode != .default) return error.InvalidArgument;
+            mode = .logout;
+            continue;
+        }
+        if (std.mem.eql(u8, arg, "status")) {
+            if (mode != .default) return error.InvalidArgument;
+            mode = .status;
+            continue;
+        }
         if (std.mem.eql(u8, arg, "--debug") or std.mem.eql(u8, arg, "--debug-http")) {
+            if (mode != .default) return error.InvalidArgument;
             options.debug_http = true;
             continue;
         }
         if (std.mem.eql(u8, arg, "--once")) {
+            if (mode != .default) return error.InvalidArgument;
             options.interactive = false;
             continue;
         }
@@ -77,6 +142,12 @@ pub fn parseCliAction(args: []const []const u8) !CliAction {
         return error.InvalidArgument;
     }
 
+    switch (mode) {
+        .login => return .login,
+        .logout => return .logout,
+        .status => return .status,
+        .default => {},
+    }
     if (options.interactive) return .{ .tui = options };
     return .{ .run = options };
 }
@@ -95,10 +166,10 @@ const Session = struct {
 
     fn init(options: RunOptions, io: ui.Io) !Session {
         const allocator = std.heap.page_allocator;
-        const api_key = try api.getRequiredEnv(allocator, "ETORO_API_KEY", error.MissingApiKey);
+        const api_key = try credentials.loadCredential(allocator, .api_key) orelse return error.MissingApiKey;
         errdefer allocator.free(api_key);
 
-        const user_key = try api.getRequiredEnv(allocator, "ETORO_USER_KEY", error.MissingUserKey);
+        const user_key = try credentials.loadCredential(allocator, .user_key) orelse return error.MissingUserKey;
         errdefer allocator.free(user_key);
 
         const base_url_owned = try api.getOptionalEnvOwned(allocator, "ETORO_API_BASE_URL");
@@ -191,6 +262,28 @@ fn readLine(input: *std.Io.Reader) !?[]const u8 {
     return std.mem.trimRight(u8, raw, "\r");
 }
 
+fn readSecretLine(allocator: std.mem.Allocator, io: ui.Io, input: *std.Io.Reader) ![]u8 {
+    const stdin_file = std.fs.File.stdin();
+    var disabled_echo = false;
+    var original_term: std.posix.termios = undefined;
+
+    if (credentials.keychainSupported() and std.posix.isatty(stdin_file.handle)) {
+        original_term = try std.posix.tcgetattr(stdin_file.handle);
+        var hidden_term = original_term;
+        hidden_term.lflag.ECHO = false;
+        try std.posix.tcsetattr(stdin_file.handle, .FLUSH, hidden_term);
+        disabled_echo = true;
+    }
+    defer if (disabled_echo) std.posix.tcsetattr(stdin_file.handle, .FLUSH, original_term) catch {};
+
+    const line = (try readLine(input)) orelse return error.EndOfStream;
+    if (disabled_echo) {
+        try io.out.print("\n", .{});
+        try io.out.flush();
+    }
+    return allocator.dupe(u8, line);
+}
+
 test "parse cli action" {
     const action = try parseCliAction(&.{ "ztoro", "--debug" });
 
@@ -200,6 +293,9 @@ test "parse cli action" {
             try std.testing.expect(options.interactive);
         },
         .run => return error.TestUnexpectedResult,
+        .login => return error.TestUnexpectedResult,
+        .logout => return error.TestUnexpectedResult,
+        .status => return error.TestUnexpectedResult,
         .help => return error.TestUnexpectedResult,
     }
 }
@@ -211,6 +307,9 @@ test "parse cli help" {
         .help => {},
         .tui => return error.TestUnexpectedResult,
         .run => return error.TestUnexpectedResult,
+        .login => return error.TestUnexpectedResult,
+        .logout => return error.TestUnexpectedResult,
+        .status => return error.TestUnexpectedResult,
     }
 }
 
@@ -220,6 +319,17 @@ test "parse cli once" {
     switch (action) {
         .run => |options| try std.testing.expect(!options.interactive),
         .tui => return error.TestUnexpectedResult,
+        .login => return error.TestUnexpectedResult,
+        .logout => return error.TestUnexpectedResult,
+        .status => return error.TestUnexpectedResult,
         .help => return error.TestUnexpectedResult,
+    }
+}
+
+test "parse cli login" {
+    const action = try parseCliAction(&.{ "ztoro", "login" });
+    switch (action) {
+        .login => {},
+        else => return error.TestUnexpectedResult,
     }
 }
