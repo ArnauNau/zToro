@@ -12,6 +12,7 @@ pub const parseCliAction = app.parseCliAction;
 pub const printError = ui.printError;
 pub const printTitle = ui.printTitle;
 pub const printUsage = ui.printUsage;
+pub const runTuiWithOptions = app.runTuiWithOptions;
 pub const runWithOptions = app.runWithOptions;
 
 test {

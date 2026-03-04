@@ -2,6 +2,8 @@ const std = @import("std");
 const ztoro = @import("ztoro");
 
 pub fn main() void {
+    var stdin_buffer: [1024]u8 = undefined;
+    var stdin_reader = std.fs.File.stdin().reader(&stdin_buffer);
     var stdout_buffer: [4096]u8 = undefined;
     var stdout_writer = std.fs.File.stdout().writer(&stdout_buffer);
     var stderr_buffer: [4096]u8 = undefined;
@@ -10,9 +12,6 @@ pub fn main() void {
         .out = &stdout_writer.interface,
         .err = &stderr_writer.interface,
     };
-
-    ztoro.printTitle(io.out) catch {};
-    io.out.flush() catch {};
 
     const allocator = std.heap.page_allocator;
     const args = std.process.argsAlloc(allocator) catch {
@@ -30,14 +29,24 @@ pub fn main() void {
 
     switch (action) {
         .help => {
+            ztoro.printTitle(io.out) catch {};
             ztoro.printUsage(io.out) catch {};
             io.out.flush() catch {};
             return;
         },
-        .run => |options| ztoro.runWithOptions(options, io) catch |err| {
+        .tui => |options| ztoro.runTuiWithOptions(options, io, &stdin_reader.interface) catch |err| {
             ztoro.printError(io.err, err) catch {};
             io.err.flush() catch {};
             std.process.exit(1);
+        },
+        .run => |options| {
+            ztoro.printTitle(io.out) catch {};
+            io.out.flush() catch {};
+            ztoro.runWithOptions(options, io) catch |err| {
+            ztoro.printError(io.err, err) catch {};
+            io.err.flush() catch {};
+            std.process.exit(1);
+            };
         },
     }
 

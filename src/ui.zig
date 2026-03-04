@@ -2,8 +2,11 @@ const std = @import("std");
 const domain = @import("domain.zig");
 
 const ansi_reset = "\x1b[0m";
+const ansi_bold = "\x1b[1m";
 const ansi_green = "\x1b[32m";
 const ansi_red = "\x1b[31m";
+const ansi_dim = "\x1b[2m";
+const ansi_clear = "\x1b[2J\x1b[H";
 
 pub const Io = struct {
     out: *std.Io.Writer,
@@ -16,8 +19,9 @@ pub fn printTitle(out: *std.Io.Writer) !void {
 
 pub fn printUsage(out: *std.Io.Writer) !void {
     try out.print(
-        \\Usage: ztoro [--debug]
+        \\Usage: ztoro [--debug] [--once]
         \\  --debug, --debug-http  Print the HTTP request and raw response
+        \\  --once                 Run the old one-shot report instead of the TUI
         \\  -h, --help             Show this help
         \\
     , .{});
@@ -108,7 +112,88 @@ pub fn writePortfolioReport(
         }
     }
 
-    try stdout.flush();
+}
+
+pub fn clearScreen(out: *std.Io.Writer) !void {
+    try out.print("{s}", .{ansi_clear});
+}
+
+pub fn renderHome(out: *std.Io.Writer, debug_http: bool) !void {
+    try clearScreen(out);
+    try printTitle(out);
+    try out.print(
+        \\{s}Main Menu{s}
+        \\
+        \\  1. Portfolio summary
+        \\  2. Instrument lookup
+        \\  q. Quit
+        \\
+        \\  Debug HTTP: {s}
+        \\
+        \\Select an option and press Enter:
+        \\
+    , .{
+        ansi_bold,
+        ansi_reset,
+        if (debug_http) "on" else "off",
+    });
+    try out.flush();
+}
+
+pub fn renderPortfolioScreen(
+    out: *std.Io.Writer,
+    stats: domain.PortfolioStats,
+    largest_details: domain.InstrumentDetails,
+) !void {
+    try clearScreen(out);
+    try printTitle(out);
+    try out.print("{s}Portfolio Summary{s}\n\n", .{ ansi_bold, ansi_reset });
+    try writePortfolioReport(out, stats, largest_details);
+    try out.print("\n{s}Press Enter to return to the menu...{s}\n", .{ ansi_dim, ansi_reset });
+    try out.flush();
+}
+
+pub fn renderInstrumentPrompt(out: *std.Io.Writer) !void {
+    try clearScreen(out);
+    try printTitle(out);
+    try out.print(
+        \\{s}Instrument Lookup{s}
+        \\
+        \\Enter an instrument ID (for example `4238`), or press Enter to go back.
+        \\
+        \\Instrument ID:
+    , .{ ansi_bold, ansi_reset });
+    try out.flush();
+}
+
+pub fn renderInstrumentDetailsScreen(
+    out: *std.Io.Writer,
+    instrument_id: i64,
+    details: domain.InstrumentDetails,
+) !void {
+    try clearScreen(out);
+    try printTitle(out);
+    try out.print("{s}Instrument Details{s}\n\n", .{ ansi_bold, ansi_reset });
+    try out.print("Instrument ID: {d}\n", .{instrument_id});
+    try out.print("Name:         {s}\n", .{details.display_name orelse "Unknown"});
+    try out.print("Symbol:       {s}\n", .{details.symbol orelse "Unknown"});
+    try out.print("Type:         {s}\n", .{details.type_label orelse "Unknown"});
+    try out.print("\n{s}Press Enter to return to the menu...{s}\n", .{ ansi_dim, ansi_reset });
+    try out.flush();
+}
+
+pub fn renderTransientMessage(out: *std.Io.Writer, title: []const u8, body: []const u8) !void {
+    try clearScreen(out);
+    try printTitle(out);
+    try out.print("{s}{s}{s}\n\n{s}\n\n{s}Press Enter to return to the menu...{s}\n", .{
+        ansi_bold,
+        title,
+        ansi_reset,
+        body,
+        ansi_dim,
+        ansi_reset,
+    });
+    try out.flush();
 }
 
 fn largestReportLabel(stats: domain.PortfolioStats, largest_details: domain.InstrumentDetails) ?[]const u8 {
