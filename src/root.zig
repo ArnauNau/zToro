@@ -12,12 +12,16 @@ pub const parseCliAction = app.parseCliAction;
 pub const printError = ui.printError;
 pub const printTitle = ui.printTitle;
 pub const printUsage = ui.printUsage;
+pub const runLogin = app.runLogin;
+pub const runLogout = app.runLogout;
+pub const runStatus = app.runStatus;
 pub const runTuiWithOptions = app.runTuiWithOptions;
 pub const runWithOptions = app.runWithOptions;
 
 test {
     _ = @import("app.zig");
     _ = @import("api.zig");
+    _ = @import("credentials.zig");
     _ = @import("domain.zig");
     _ = @import("ui.zig");
 }

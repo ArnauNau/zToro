@@ -20,8 +20,14 @@ pub fn printTitle(out: *std.Io.Writer) !void {
 pub fn printUsage(out: *std.Io.Writer) !void {
     try out.print(
         \\Usage: ztoro [--debug] [--once]
+        \\       ztoro login
+        \\       ztoro logout
+        \\       ztoro status
         \\  --debug, --debug-http  Print the HTTP request and raw response
         \\  --once                 Run the old one-shot report instead of the TUI
+        \\  login                  Prompt once and store credentials in macOS Keychain
+        \\  logout                 Remove stored credentials from macOS Keychain
+        \\  status                 Show whether credentials are set via env or Keychain
         \\  -h, --help             Show this help
         \\
     , .{});
@@ -29,13 +35,58 @@ pub fn printUsage(out: *std.Io.Writer) !void {
 
 pub fn printError(stderr: *std.Io.Writer, err: anyerror) !void {
     switch (err) {
-        error.MissingApiKey => try stderr.print("Set ETORO_API_KEY before running the app.\n", .{}),
-        error.MissingUserKey => try stderr.print("Set ETORO_USER_KEY before running the app.\n", .{}),
+        error.MissingApiKey => try stderr.print("No API key configured. Run `ztoro login` or set ETORO_API_KEY.\n", .{}),
+        error.MissingUserKey => try stderr.print("No user key configured. Run `ztoro login` or set ETORO_USER_KEY.\n", .{}),
         error.InvalidPortfolioShape => try stderr.print("The API response did not include recognizable portfolio data.\n", .{}),
         error.InvalidArgument => try stderr.print("Unknown flag. Run with --help for usage.\n", .{}),
+        error.KeychainUnsupported => try stderr.print("Keychain storage is only implemented on macOS right now.\n", .{}),
+        error.KeychainCommandFailed => try stderr.print("The macOS `security` command failed while accessing the Keychain.\n", .{}),
+        error.EmptySecret => try stderr.print("Credential input cannot be empty.\n", .{}),
         error.UnexpectedHttpStatus => {},
         else => try stderr.print("error: {s}\n", .{@errorName(err)}),
     }
+}
+
+pub fn writeCredentialPrompt(out: *std.Io.Writer, label: []const u8, env_var: []const u8) !void {
+    try out.print("{s}Enter {s}{s}\nStored in macOS Keychain; {s} still overrides if set.\n> ", .{
+        ansi_bold,
+        label,
+        ansi_reset,
+        env_var,
+    });
+    try out.flush();
+}
+
+pub fn writeCredentialSaved(out: *std.Io.Writer) !void {
+    try out.print("Credentials saved to macOS Keychain.\n", .{});
+}
+
+pub fn writeCredentialDeleted(out: *std.Io.Writer) !void {
+    try out.print("Stored credentials removed from macOS Keychain.\n", .{});
+}
+
+pub fn writeCredentialStatus(
+    out: *std.Io.Writer,
+    api_key_presence: anytype,
+    user_key_presence: anytype,
+    keychain_supported: bool,
+) !void {
+    try out.print("Credential Status\n", .{});
+    try out.print("macOS Keychain support: {s}\n", .{if (keychain_supported) "available" else "not available"});
+    try out.print(
+        "API key:  env override={s}, keychain={s}\n",
+        .{
+            if (api_key_presence.env_override) "yes" else "no",
+            if (api_key_presence.keychain_item) "yes" else "no",
+        },
+    );
+    try out.print(
+        "User key: env override={s}, keychain={s}\n",
+        .{
+            if (user_key_presence.env_override) "yes" else "no",
+            if (user_key_presence.keychain_item) "yes" else "no",
+        },
+    );
 }
 
 pub fn writePortfolioReport(

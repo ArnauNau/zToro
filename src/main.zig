@@ -34,6 +34,33 @@ pub fn main() void {
             io.out.flush() catch {};
             return;
         },
+        .login => {
+            ztoro.printTitle(io.out) catch {};
+            io.out.flush() catch {};
+            ztoro.runLogin(io, &stdin_reader.interface) catch |err| {
+                ztoro.printError(io.err, err) catch {};
+                io.err.flush() catch {};
+                std.process.exit(1);
+            };
+        },
+        .logout => {
+            ztoro.printTitle(io.out) catch {};
+            io.out.flush() catch {};
+            ztoro.runLogout(io) catch |err| {
+                ztoro.printError(io.err, err) catch {};
+                io.err.flush() catch {};
+                std.process.exit(1);
+            };
+        },
+        .status => {
+            ztoro.printTitle(io.out) catch {};
+            io.out.flush() catch {};
+            ztoro.runStatus(io) catch |err| {
+                ztoro.printError(io.err, err) catch {};
+                io.err.flush() catch {};
+                std.process.exit(1);
+            };
+        },
         .tui => |options| ztoro.runTuiWithOptions(options, io, &stdin_reader.interface) catch |err| {
             ztoro.printError(io.err, err) catch {};
             io.err.flush() catch {};
